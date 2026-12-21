@@ -66,6 +66,14 @@ interface PlayerEngine {
 
     /** [fast]: snap to the nearest keyframe (scrubbing), instead of an exact seek. */
     fun seek(ms: Long, fast: Boolean = false)
+
+    /**
+     * A jump (double tap, the seek buttons): lands within [toleranceMs] of [ms], on a keyframe
+     * when one is in that range (quick), else exactly at the range's edge. Unlike a [fast] seek,
+     * a short jump can't snap back to the keyframe it started from. Engines that can't bound the
+     * snap do a fast seek.
+     */
+    fun seekNear(ms: Long, toleranceMs: Long) = seek(ms, fast = true)
     fun setRate(rate: Float)
 
     /** 0..200 %; above 100 % the engine amplifies. */

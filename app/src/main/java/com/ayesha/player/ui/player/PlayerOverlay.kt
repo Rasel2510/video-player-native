@@ -103,9 +103,9 @@ fun OnPlayerClosed(action: () -> Unit) {
 /** True while the opening thumbnail is in flight: the poster underneath stays hidden meanwhile. */
 internal val LocalHeroFlying = staticCompositionLocalOf<State<Boolean>> { mutableStateOf(false) }
 
-private const val OPEN_MS = 360
-private const val CLOSE_TO_CARD_MS = 380
-private const val CLOSE_MS = 260
+private const val OPEN_MS = 280
+private const val CLOSE_TO_CARD_MS = 300
+private const val CLOSE_MS = 200
 private val ThumbCorner = 10.dp // AppRadius.sm, the cards' thumbnail corners
 
 /** Place above the screens, below the mini player. */

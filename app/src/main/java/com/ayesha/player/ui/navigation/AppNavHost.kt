@@ -39,10 +39,11 @@ import com.ayesha.player.ui.vault.VaultPinScreen
 import com.ayesha.player.ui.vault.VaultScreen
 
 // smooth_page_route.dart: the new screen slides in from the right edge over the old one, which
-// drifts 30 % to the left (parallax); back reverses it. Curves.fastOutSlowIn both ways, 380 ms
-// in and 350 ms back. No fades: two opaque layers moving is the cheapest transition there is.
-private const val PUSH_MS = 380
-private const val POP_MS = 350
+// drifts 30 % to the left (parallax); back reverses it. Curves.fastOutSlowIn both ways, 300 ms
+// in and 280 ms back (quicker than the Flutter build's 380 / 350). No fades: two opaque layers
+// moving is the cheapest transition there is.
+private const val PUSH_MS = 300
+private const val POP_MS = 280
 
 private fun navEnter(forward: Boolean) =
     if (forward) {

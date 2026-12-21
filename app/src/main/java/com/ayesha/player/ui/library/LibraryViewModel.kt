@@ -27,6 +27,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.filterNotNull
@@ -116,10 +117,15 @@ class LibraryViewModel @Inject constructor(
     private val _continueWatching = MutableStateFlow<List<ContinueWatchingItem>>(emptyList())
     val continueWatching = _continueWatching.asStateFlow()
 
-    // ── Folder resume pills (Flutter's FIX #OPT-6: loaded per folder as it scrolls into view) ──
-    private val _folderResumes = MutableStateFlow<Map<String, FolderResume?>>(emptyMap())
+    // ── Folder resume pills ──────────────────────────────────────────────────
+    // All folders at once, from one read of the saved positions. (Loading each folder as it
+    // scrolled into view cost every new row an effect, a database query and a state update, and
+    // its pill popped in a moment after the row appeared.)
+    private val _folderResumes = MutableStateFlow<Map<String, FolderResume>>(emptyMap())
     val folderResumes = _folderResumes.asStateFlow()
-    private val requestedResumes = HashSet<String>()
+
+    /** Bumped to re-read the resume points (back from the player) without a library change. */
+    private val resumeReloads = MutableStateFlow(0)
 
     // ── Search ───────────────────────────────────────────────────────────────
     private val _searchOpen = MutableStateFlow(false)
@@ -150,6 +156,12 @@ class LibraryViewModel @Inject constructor(
     }.flowOn(Dispatchers.Default).stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), SearchResults())
 
     init {
+        // Latest only: a reload started for an older folder list is dropped, never applied late.
+        viewModelScope.launch {
+            combine(folders, resumeReloads) { f, _ -> f }.collectLatest { f ->
+                _folderResumes.value = history.folderResumes(f)
+            }
+        }
         // "Open with" from other apps: straight to the player (after the resume question).
         viewModelScope.launch {
             openFileEvents.pending.filterNotNull().collect { path ->
@@ -197,12 +209,7 @@ class LibraryViewModel @Inject constructor(
 
     /** Refreshes the resume pills in place: clearing them first made every pill blink. */
     private fun refreshResumes() {
-        val shown = library.state.value.folders.filter { it.path in requestedResumes }
-        if (shown.isEmpty()) return
-        viewModelScope.launch {
-            val fresh = shown.associate { it.path to history.folderResume(it) }
-            _folderResumes.update { it + fresh }
-        }
+        resumeReloads.update { it + 1 }
     }
 
     private var loadedOnce = false
@@ -228,14 +235,6 @@ class LibraryViewModel @Inject constructor(
         viewModelScope.launch {
             history.removeRecent(item.video.path)
             loadContinueWatching()
-        }
-    }
-
-    fun ensureFolderResume(folder: VideoFolder) {
-        if (!requestedResumes.add(folder.path)) return
-        viewModelScope.launch {
-            val r = history.folderResume(folder)
-            _folderResumes.update { it + (folder.path to r) }
         }
     }
 

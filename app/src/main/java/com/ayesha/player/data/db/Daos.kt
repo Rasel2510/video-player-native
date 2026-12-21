@@ -18,6 +18,10 @@ interface PositionDao {
     @Query("SELECT * FROM positions WHERE path IN (:paths)")
     suspend fun getChunk(paths: List<String>): List<PositionEntity>
 
+    /** Every resume point of at least [minMs]: one row per watched video, a small table. */
+    @Query("SELECT * FROM positions WHERE position_ms >= :minMs")
+    suspend fun allFrom(minMs: Long): List<PositionEntity>
+
     @Upsert
     suspend fun upsert(e: PositionEntity)
 

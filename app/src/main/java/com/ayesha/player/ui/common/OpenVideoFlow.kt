@@ -58,7 +58,8 @@ class OpenVideoFlow(
     }
 
     private suspend fun go(video: VideoFile, start: Duration?, folderPath: String?) {
-        launcher.recordOpen(video)
+        // Open first: the recents write and the badge update needn't finish before the player starts.
         _navigation.send(Route.Player(video.path, video.name, start?.inWholeMilliseconds, folderPath))
+        scope.launch { launcher.recordOpen(video) }
     }
 }

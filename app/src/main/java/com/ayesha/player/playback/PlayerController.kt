@@ -28,6 +28,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
 import javax.inject.Inject
 import javax.inject.Singleton
+import kotlin.math.abs
 import kotlin.math.roundToInt
 import kotlin.time.Duration.Companion.milliseconds
 
@@ -256,7 +257,8 @@ class PlayerController @Inject constructor(
         software.setVolume(100f)
         software.setRate(s.playbackSpeed)
         software.setRepeatMode(s.loopMode.repeatCode)
-        // Carry the subtitle state over: the new engine would otherwise start with its defaults.
+        // Carry the audio and subtitle state over: the new engine would otherwise start with its defaults.
+        if (!s.audioEnabled) software.selectAudioTrack(null)
         software.setSubtitleDelay(s.subtitleDelay)
         if (!s.subtitlesEnabled) software.selectSubtitleTrack(null)
         software.setPictureInPicture(s.isPipMode)
@@ -736,13 +738,20 @@ class PlayerController @Inject constructor(
         showControls()
     }
 
-    fun seekRelative(seconds: Int, revealControls: Boolean = true) {
-        val engine = _engine.value ?: return
+    /** Jumps [seconds] from the current position; returns where it aims (null with no player). */
+    fun seekRelative(seconds: Int, revealControls: Boolean = true): Long? {
+        val engine = _engine.value ?: return null
         if (s.autoPlayCountdown != null) cancelAutoPlay()
         if (s.hasEnded) set { copy(hasEnded = false) }
-        val target = (s.positionMs + seconds * 1000L).coerceIn(0, s.durationMs.coerceAtLeast(0))
-        engine.seek(target, fast = true)
+        // From the engine's own position: the state's is up to 300 ms old (the ticker).
+        val raw = (engine.currentPositionMs + seconds * 1000L).coerceAtLeast(0)
+        // Duration not known yet: don't clamp to 0, which would jump back to the start.
+        val target = if (s.durationMs > 0) raw.coerceAtMost(s.durationMs) else raw
+        // Within half the jump of the target: quick when a keyframe is near, and always some
+        // way in the jump's direction (a 10 s jump could snap back to where it started).
+        engine.seekNear(target, abs(seconds) * 500L)
         if (revealControls) showControls()
+        return target
     }
 
     fun seekTo(ms: Long) = _engine.value?.seek(ms, fast = true)

@@ -8,6 +8,7 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.VolumeOff
 import androidx.compose.material.icons.automirrored.rounded.VolumeUp
@@ -35,6 +36,7 @@ import com.ayesha.player.core.util.DurationFormatter
 import com.ayesha.player.core.util.TrackLabels
 import com.ayesha.player.core.util.VolumeColor
 import com.ayesha.player.data.model.MediaTrack
+import com.ayesha.player.data.prefs.SeekAnimation
 import com.ayesha.player.ui.common.AppBottomSheet
 import com.ayesha.player.ui.common.SheetHeader
 import kotlinx.coroutines.delay
@@ -47,7 +49,16 @@ private val mono = FontFamily.Monospace
 // ── Speed + double-tap interval (speed_sheet.dart) ───────────────────────────
 
 @Composable
-fun SpeedSheet(speed: Float, seekInterval: Int, onSpeed: (Float) -> Unit, onSeekInterval: (Int) -> Unit, onDismiss: () -> Unit) {
+fun SpeedSheet(
+    speed: Float,
+    seekInterval: Int,
+    seekFeel: SeekFeel,
+    onSpeed: (Float) -> Unit,
+    onSeekInterval: (Int) -> Unit,
+    onSeekAnimation: (SeekAnimation) -> Unit,
+    onSeekHaptics: (Boolean) -> Unit,
+    onDismiss: () -> Unit,
+) {
     val c = AppTheme.colors
     var value by remember { mutableFloatStateOf(speed) }
     fun set(v: Float) {
@@ -55,7 +66,7 @@ fun SpeedSheet(speed: Float, seekInterval: Int, onSpeed: (Float) -> Unit, onSeek
         value = (v * 100).roundToInt() / 100f
         onSpeed(value)
     }
-    AppBottomSheet(onDismiss) { closer ->
+    AppBottomSheet(onDismiss) {
         Column(Modifier.padding(start = 20.dp, end = 20.dp, bottom = 8.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text("PLAYBACK SPEED", style = AppTheme.text.label, modifier = Modifier.weight(1f))
@@ -83,9 +94,23 @@ fun SpeedSheet(speed: Float, seekInterval: Int, onSpeed: (Float) -> Unit, onSeek
             FlowRow(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 listOf(5, 10, 15, 30).forEach { s ->
                     Pill("${s}s", selected = s == seekInterval, shape = AppRadius.sm, mono = true, large = true) {
-                        closer.close { onSeekInterval(s) }
+                        onSeekInterval(s)
                     }
                 }
+            }
+            Spacer(Modifier.height(16.dp))
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text("Animation", Modifier.weight(1f), color = c.textSecondary, fontSize = 13.sp)
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    SeekAnimation.entries.forEach { a ->
+                        Pill(a.label, selected = a == seekFeel.animation, shape = RoundedCornerShape(16.dp)) { onSeekAnimation(a) }
+                    }
+                }
+            }
+            Spacer(Modifier.height(8.dp))
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text("Vibrate on each seek", Modifier.weight(1f), color = c.textSecondary, fontSize = 13.sp)
+                Switch(seekFeel.haptics, onSeekHaptics, colors = SwitchDefaults.colors(checkedThumbColor = c.accent, checkedTrackColor = c.accentSoft))
             }
         }
     }
@@ -114,13 +139,11 @@ private fun Pill(label: String, selected: Boolean, shape: androidx.compose.ui.gr
 @Composable
 fun VolumeSheet(volume: Float, onChange: (Float) -> Unit, onDismiss: () -> Unit) {
     val c = AppTheme.colors
-    var v by remember { mutableFloatStateOf(volume.coerceIn(0f, 200f)) }
+    // No local copy: the sheet stays open, so it must follow the hardware volume keys too.
+    val v = volume.coerceIn(0f, 200f)
     val boosted = v > 100f
     val accent = VolumeColor.forVolume(v, c.accent)
-    fun set(x: Float) {
-        v = x.coerceIn(0f, 200f)
-        onChange(v)
-    }
+    fun set(x: Float) = onChange(x.coerceIn(0f, 200f))
     AppBottomSheet(onDismiss) { closer ->
         Column(Modifier.padding(start = 20.dp, end = 20.dp, bottom = 8.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -154,11 +177,11 @@ fun VolumeSheet(volume: Float, onChange: (Float) -> Unit, onDismiss: () -> Unit)
             }
             Spacer(Modifier.height(12.dp))
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
-                listOf(0f, 25f, 50f, 75f, 100f).forEach { p -> PresetButton("${p.roundToInt()}%", abs(v - p) < 1f, boost = false) { set(p); closer.close {} } }
+                listOf(0f, 25f, 50f, 75f, 100f).forEach { p -> PresetButton("${p.roundToInt()}%", abs(v - p) < 1f, boost = false) { set(p) } }
             }
             Spacer(Modifier.height(8.dp))
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
-                listOf(125f, 150f, 175f, 200f).forEach { p -> PresetButton("${p.roundToInt()}%", abs(v - p) < 1f, boost = true) { set(p); closer.close {} } }
+                listOf(125f, 150f, 175f, 200f).forEach { p -> PresetButton("${p.roundToInt()}%", abs(v - p) < 1f, boost = true) { set(p) } }
             }
         }
     }
@@ -191,16 +214,16 @@ fun AudioTrackSheet(tracks: List<MediaTrack>, selected: MediaTrack?, enabled: Bo
     val c = AppTheme.colors
     // Fall back to the first track when the engine hasn't resolved a selection; none when disabled.
     val selectedIndex = if (!enabled) -1 else tracks.indexOfFirst { it.id == selected?.id }.let { if (it < 0) 0 else it }
-    AppBottomSheet(onDismiss) { closer ->
+    AppBottomSheet(onDismiss) {
         SheetHeader(Icons.Outlined.Audiotrack, "Audio Tracks")
         HorizontalDivider(color = c.divider)
         if (tracks.isEmpty()) {
             Text("No audio tracks found", Modifier.padding(24.dp), color = c.textMuted, fontSize = 13.sp)
         } else {
-            TrackRow(Icons.AutoMirrored.Rounded.VolumeOff, "Disable", !enabled) { closer.close(onDisable) }
+            TrackRow(Icons.AutoMirrored.Rounded.VolumeOff, "Disable", !enabled, onClick = onDisable)
             tracks.forEachIndexed { i, t ->
                 TrackRow(Icons.Outlined.Audiotrack, TrackLabels.trackLabel(t.title, t.language, i, tracks.size), i == selectedIndex) {
-                    closer.close { onSelect(t) }
+                    onSelect(t)
                 }
             }
         }
@@ -247,7 +270,7 @@ fun SubtitleSheet(
     onDismiss: () -> Unit,
 ) {
     val c = AppTheme.colors
-    AppBottomSheet(onDismiss) { closer ->
+    AppBottomSheet(onDismiss) {
         Row(Modifier.padding(start = 20.dp, end = 20.dp, bottom = 12.dp), verticalAlignment = Alignment.CenterVertically) {
             Icon(Icons.Outlined.Subtitles, null, Modifier.size(18.dp), tint = c.accent)
             Spacer(Modifier.width(10.dp))
@@ -258,7 +281,7 @@ fun SubtitleSheet(
                     .clip(AppRadius.sm)
                     .background(if (enabled) c.accentSoft else c.elevated)
                     .border(1.dp, if (enabled) c.accent else c.border, AppRadius.sm)
-                    .clickable { closer.close(onToggle) }
+                    .clickable(onClick = onToggle)
                     .padding(horizontal = 14.dp, vertical = 6.dp),
                 color = if (enabled) c.accent else c.textMuted,
                 fontSize = 11.sp,
@@ -285,11 +308,11 @@ fun SubtitleSheet(
             tracks.forEachIndexed { i, t ->
                 // "English", not "eng" (as the audio sheet does); no "Default" for a lone subtitle.
                 val label = t.title?.trim()?.takeIf { it.isNotEmpty() } ?: TrackLabels.languageName(t.language) ?: "Track ${i + 1}"
-                TrackRow(Icons.Rounded.Subtitles, label, enabled && selected?.id == t.id, radio = true) { closer.close { onSelect(t) } }
+                TrackRow(Icons.Rounded.Subtitles, label, enabled && selected?.id == t.id, radio = true) { onSelect(t) }
             }
         }
         OutlinedButton(
-            onClick = { closer.close(onLoadExternal) },
+            onClick = onLoadExternal,
             modifier = Modifier.fillMaxWidth().padding(start = 20.dp, top = 8.dp, end = 20.dp, bottom = 8.dp),
             shape = AppRadius.sm,
             border = androidx.compose.foundation.BorderStroke(1.dp, c.border),
@@ -305,7 +328,8 @@ fun SubtitleSheet(
 @Composable
 private fun DelayControl(delay: Float, onAdjust: (Float) -> Unit, onReset: () -> Unit) {
     val c = AppTheme.colors
-    var local by remember { mutableFloatStateOf(delay) }
+    // Keyed: the sheet outlives a track or video change, which can move the delay.
+    var local by remember(delay) { mutableFloatStateOf(delay) }
     val label = if (local == 0f) "0.0s" else (if (local > 0) "+" else "") + String.format(Locale.ROOT, "%.1fs", local)
     Row(Modifier.padding(horizontal = 20.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
         Icon(Icons.Rounded.AvTimer, null, Modifier.size(18.dp), tint = c.textMuted)
@@ -453,7 +477,8 @@ fun SleepTimerSheet(endsAt: Long?, endOfVideo: Boolean, onSet: (Long) -> Unit, o
         }
     }
     val active = endsAt != null || endOfVideo
-    AppBottomSheet(onDismiss) { closer ->
+    // Only the choices scroll: the countdown stays in view, so a tap further down visibly starts it.
+    AppBottomSheet(onDismiss, scrollable = false) {
         Row(Modifier.padding(start = 20.dp, end = 20.dp, bottom = 12.dp), verticalAlignment = Alignment.CenterVertically) {
             Icon(Icons.Rounded.Bedtime, null, Modifier.size(18.dp), tint = c.accent)
             Spacer(Modifier.width(10.dp))
@@ -469,30 +494,32 @@ fun SleepTimerSheet(endsAt: Long?, endOfVideo: Boolean, onSet: (Long) -> Unit, o
             }
         }
         HorizontalDivider(color = c.divider)
-        Row(Modifier.padding(horizontal = 20.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-            Icon(Icons.Rounded.Tune, null, Modifier.size(18.dp), tint = c.textMuted)
-            Spacer(Modifier.width(14.dp))
-            Text("Custom", Modifier.weight(1f), color = c.textSecondary, fontSize = 13.sp)
-            StepButton(Icons.Rounded.Remove) { if (custom > 5) custom -= 5 }
-            Text("${custom}m", Modifier.width(50.dp), textAlign = TextAlign.Center, color = c.textPrimary, fontSize = 13.sp, fontWeight = FontWeight.W600, fontFamily = mono)
-            StepButton(Icons.Rounded.Add) { custom += 5 }
-            Spacer(Modifier.width(16.dp))
-            Text(
-                "SET",
-                Modifier.clip(RoundedCornerShape(6.dp)).background(c.accent).clickable { closer.close { onSet(custom * 60_000L) } }
-                    .padding(horizontal = 14.dp, vertical = 8.dp),
-                color = Color.White,
-                fontSize = 11.sp,
-                fontWeight = FontWeight.Bold,
-                letterSpacing = 0.5.sp,
-            )
+        Column(Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState())) {
+            Row(Modifier.padding(horizontal = 20.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+                Icon(Icons.Rounded.Tune, null, Modifier.size(18.dp), tint = c.textMuted)
+                Spacer(Modifier.width(14.dp))
+                Text("Custom", Modifier.weight(1f), color = c.textSecondary, fontSize = 13.sp)
+                StepButton(Icons.Rounded.Remove) { if (custom > 5) custom -= 5 }
+                Text("${custom}m", Modifier.width(50.dp), textAlign = TextAlign.Center, color = c.textPrimary, fontSize = 13.sp, fontWeight = FontWeight.W600, fontFamily = mono)
+                StepButton(Icons.Rounded.Add) { custom += 5 }
+                Spacer(Modifier.width(16.dp))
+                Text(
+                    "SET",
+                    Modifier.clip(RoundedCornerShape(6.dp)).background(c.accent).clickable { onSet(custom * 60_000L) }
+                        .padding(horizontal = 14.dp, vertical = 8.dp),
+                    color = Color.White,
+                    fontSize = 11.sp,
+                    fontWeight = FontWeight.Bold,
+                    letterSpacing = 0.5.sp,
+                )
+            }
+            HorizontalDivider(color = c.divider)
+            listOf(15, 30, 45, 60, 90).forEach { m ->
+                SleepRow("$m minutes", Icons.Outlined.Timer) { onSet(m * 60_000L) }
+            }
+            SleepRow("End of video", Icons.Outlined.Movie, selected = endOfVideo, onClick = onEndOfVideo)
+            if (active) SleepRow("Turn off", Icons.Rounded.Close, danger = true, onClick = onCancel)
         }
-        HorizontalDivider(color = c.divider)
-        listOf(15, 30, 45, 60, 90).forEach { m ->
-            SleepRow("$m minutes", Icons.Outlined.Timer) { closer.close { onSet(m * 60_000L) } }
-        }
-        SleepRow("End of video", Icons.Outlined.Movie, selected = endOfVideo) { closer.close(onEndOfVideo) }
-        if (active) SleepRow("Turn off", Icons.Rounded.Close, danger = true) { closer.close(onCancel) }
     }
 }
 

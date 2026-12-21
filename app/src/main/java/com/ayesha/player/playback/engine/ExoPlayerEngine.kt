@@ -19,6 +19,7 @@ import androidx.media3.common.Tracks
 import androidx.media3.common.text.Cue
 import androidx.media3.common.text.CueGroup
 import androidx.media3.common.util.UnstableApi
+import androidx.media3.exoplayer.DefaultLoadControl
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.SeekParameters
 import com.ayesha.player.data.model.MediaTrack
@@ -55,6 +56,19 @@ class ExoPlayerEngine(context: Context) : PlayerEngine, Player.Listener {
             /* handleAudioFocus = */ true,
         )
         .setHandleAudioBecomingNoisy(true)
+        // Start (and resume after a seek) once 0.5 s is buffered instead of the default 2.5 s:
+        // files here are local, and the default meant reading ~30 MB of a 4K file first, over a
+        // second on a slow SD card. The buffer then still fills to the usual 50 s.
+        .setLoadControl(
+            DefaultLoadControl.Builder()
+                .setBufferDurationsMs(
+                    DefaultLoadControl.DEFAULT_MIN_BUFFER_MS,
+                    DefaultLoadControl.DEFAULT_MAX_BUFFER_MS,
+                    START_BUFFER_MS,
+                    REBUFFER_MS,
+                )
+                .build(),
+        )
         .build()
 
     private val _events = MutableSharedFlow<EngineEvent>(extraBufferCapacity = 128, onBufferOverflow = BufferOverflow.DROP_OLDEST)
@@ -147,6 +161,13 @@ class ExoPlayerEngine(context: Context) : PlayerEngine, Player.Listener {
         player.seekTo(ms.coerceAtLeast(0))
         // Report right away: the ticker only polls while playing, so a paused seek would
         // otherwise leave the seek bar (and A-B points) on a stale position.
+        emit(EngineEvent.Position(player.currentPosition))
+    }
+
+    override fun seekNear(ms: Long, toleranceMs: Long) {
+        val us = toleranceMs.coerceAtLeast(0) * 1000
+        player.setSeekParameters(SeekParameters(us, us))
+        player.seekTo(ms.coerceAtLeast(0))
         emit(EngineEvent.Position(player.currentPosition))
     }
 
@@ -439,3 +460,9 @@ class ExoPlayerEngine(context: Context) : PlayerEngine, Player.Listener {
 
     private fun toUri(path: String): Uri = if (path.startsWith("/")) Uri.parse("file://$path") else Uri.parse(path)
 }
+
+/** Buffered media needed before playback starts, or resumes after a seek. */
+private const val START_BUFFER_MS = 500
+
+/** The same after the buffer ran dry mid-playback: a little more, so it doesn't stall again at once. */
+private const val REBUFFER_MS = 1_000

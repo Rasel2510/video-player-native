@@ -7,6 +7,7 @@ import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.Canvas
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.geometry.Size
 import com.ayesha.player.ui.common.EmphasizedAccelerate
 import com.ayesha.player.ui.common.EmphasizedDecelerate
@@ -70,15 +71,19 @@ fun SubtitleOverlay(cue: String, style: SubtitleStyle, onDragEnd: (xDp: Float, y
     var dragY by remember { mutableFloatStateOf(0f) }
     val restX = style.offsetX?.value ?: 0f
     val restY = style.offsetY?.value ?: 0f
-    val animX by animateDpAsState(restX.dp, tween(if (dragging) 0 else 300), label = "subX")
-    val animY by animateDpAsState(restY.dp, tween(if (dragging) 0 else 300), label = "subY")
-    val x = if (dragging) dragX.dp else animX
-    val y = if (dragging) dragY.dp else animY
+    val animX = animateDpAsState(restX.dp, tween(if (dragging) 0 else 300), label = "subX")
+    val animY = animateDpAsState(restY.dp, tween(if (dragging) 0 else 300), label = "subY")
 
     Box(Modifier.fillMaxSize().padding(start = 16.dp, end = 16.dp, bottom = 48.dp), contentAlignment = Alignment.BottomCenter) {
         Box(
             Modifier
-                .offset(x, y)
+                // Read while placing: dragging and the settle animation move the text without
+                // recomposing it (and redoing its text layout) on every frame.
+                .offset {
+                    val x = if (dragging) dragX.dp else animX.value
+                    val y = if (dragging) dragY.dp else animY.value
+                    IntOffset(x.roundToPx(), y.roundToPx())
+                }
                 .pointerInput(Unit) {
                     detectDragGestures(
                         onDragStart = {

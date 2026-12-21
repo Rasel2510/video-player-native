@@ -34,8 +34,8 @@ import kotlinx.coroutines.launch
 
 private enum class PlayerSheet { None, Speed, Volume, Audio, Subtitles, Sleep }
 
-/** The overlay's open animation (360 ms) plus a frame. */
-private const val OPEN_SETTLE_MS = 400L
+/** The overlay's open animation (280 ms) plus a frame or two. */
+private const val OPEN_SETTLE_MS = 320L
 
 /**
  * player_screen.dart.
@@ -50,6 +50,7 @@ fun PlayerScreen(args: Route.Player, onClose: (PlayerExit) -> Unit, vm: PlayerVi
     val engine by vm.engine.collectAsStateWithLifecycle()
     val subtitleStyle by vm.subtitleStyle.collectAsStateWithLifecycle()
     val controlsStyle by vm.controlsStyle.collectAsStateWithLifecycle()
+    val seekFeel by vm.seekFeel.collectAsStateWithLifecycle()
     val context = LocalContext.current
     val activity = context as? Activity
     val density = LocalDensity.current.density
@@ -112,8 +113,12 @@ fun PlayerScreen(args: Route.Player, onClose: (PlayerExit) -> Unit, vm: PlayerVi
             override fun showVolume() { sheet = PlayerSheet.Volume }
             override fun showAudio() { sheet = PlayerSheet.Audio }
             override fun showSubtitles() { sheet = PlayerSheet.Subtitles }
-            override fun seekBack() = controller.seekRelative(-controller.state.value.seekInterval)
-            override fun seekForward() = controller.seekRelative(controller.state.value.seekInterval)
+            override fun seekBack() {
+                controller.seekRelative(-controller.state.value.seekInterval)
+            }
+            override fun seekForward() {
+                controller.seekRelative(controller.state.value.seekInterval)
+            }
             override fun cycleRotation() = controller.cycleRotationMode()
             override fun seekStart(v: Float) = controller.beginSeek(v)
             override fun seekUpdate(v: Float) = controller.updateSeek(v)
@@ -149,7 +154,7 @@ fun PlayerScreen(args: Route.Player, onClose: (PlayerExit) -> Unit, vm: PlayerVi
         val locked = st.pick { it.isLocked }
         val seekInterval = st.pick { it.seekInterval }
         val holdFastForward = st.pick { it.holdFastForward }
-        GestureLayer(controller, locked, seekInterval, holdFastForward) {
+        GestureLayer(controller, locked, seekInterval, holdFastForward, seekFeel) {
             Box(Modifier.fillMaxSize()) {
                 StatusLayer(st, vm, args.path, onBack = { exitPlayer() })
                 SubtitleLayer(st, subtitleStyle, vm::setSubtitleOffset)
@@ -291,10 +296,13 @@ private fun PlayerSheets(
 ) {
     when (sheet) {
         PlayerSheet.None -> Unit
-        PlayerSheet.Speed -> SpeedSheet(
-            st.pick { it.playbackSpeed }, st.pick { it.seekInterval },
-            controller::setSpeed, controller::setSeekInterval, onDismiss,
-        )
+        PlayerSheet.Speed -> {
+            val seekFeel by vm.seekFeel.collectAsStateWithLifecycle()
+            SpeedSheet(
+                st.pick { it.playbackSpeed }, st.pick { it.seekInterval }, seekFeel,
+                controller::setSpeed, controller::setSeekInterval, vm::setSeekAnimation, vm::setSeekHaptics, onDismiss,
+            )
+        }
         PlayerSheet.Volume -> VolumeSheet(st.pick { it.volume }, controller::setVolume, onDismiss)
         PlayerSheet.Audio -> AudioTrackSheet(
             st.pick { it.audioTracks }, st.pick { it.selectedAudioTrack }, st.pick { it.audioEnabled },

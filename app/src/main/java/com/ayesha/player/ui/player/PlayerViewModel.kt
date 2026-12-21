@@ -7,11 +7,15 @@ import com.ayesha.player.data.library.LibraryRepository
 import com.ayesha.player.data.media.ThumbnailRepository
 import com.ayesha.player.data.prefs.AppearancePreferences
 import com.ayesha.player.data.prefs.PlaybackPreferences
+import com.ayesha.player.data.prefs.PlaybackSettings
+import com.ayesha.player.data.prefs.SeekAnimation
 import com.ayesha.player.playback.PlayerController
 import com.ayesha.player.ui.navigation.Route
 import dagger.hilt.android.lifecycle.HiltViewModel
+import androidx.compose.runtime.Immutable
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import java.io.File
@@ -42,6 +46,13 @@ class PlayerViewModel @Inject constructor(
 
     val controlsStyle: StateFlow<PlayerControlsStyle> = appearance.settings.map { it?.controlsStyle ?: PlayerControlsStyle.Tint }
         .stateIn(viewModelScope, SharingStarted.Eagerly, appearance.settings.value?.controlsStyle ?: PlayerControlsStyle.Tint)
+
+    /** How double-tap seeking looks and feels; changes only when the user picks another. */
+    val seekFeel: StateFlow<SeekFeel> = prefs.settings.map { SeekFeel.from(it) }.distinctUntilChanged()
+        .stateIn(viewModelScope, SharingStarted.Eagerly, SeekFeel.from(prefs.settings.value))
+
+    fun setSeekAnimation(animation: SeekAnimation) = prefs.setSeekAnimation(animation)
+    fun setSeekHaptics(on: Boolean) = prefs.setSeekHaptics(on)
 
     /** Starts playback for one open of the player (called once per player screen). */
     fun start(route: Route.Player) {
@@ -77,4 +88,12 @@ class PlayerViewModel @Inject constructor(
     fun setSubtitleBgColor(i: Int) = prefs.setSubtitleBgColorIndex(i)
     fun setSubtitleFont(i: Int) = prefs.setSubtitleFontIndex(i)
     fun setSubtitleOffset(xDp: Float, yDp: Float) = prefs.setSubtitlePosition(xDp, yDp)
+}
+
+/** Double-tap seeking: which animation, and whether each jump vibrates. */
+@Immutable
+data class SeekFeel(val animation: SeekAnimation = SeekAnimation.Glow, val haptics: Boolean = true) {
+    companion object {
+        fun from(p: PlaybackSettings?) = if (p == null) SeekFeel() else SeekFeel(p.seekAnimation, p.seekHaptics)
+    }
 }

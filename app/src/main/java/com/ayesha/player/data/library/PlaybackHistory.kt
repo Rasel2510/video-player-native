@@ -122,10 +122,27 @@ class PlaybackHistory @Inject constructor(
         }.take(MAX_CONTINUE_WATCHING)
     }
 
-    suspend fun folderResume(folder: VideoFolder): FolderResume? {
-        val saved = loadPositions(folder.videos.map { it.path })
-        val best = folder.videos.filter { it.path in saved }.maxByOrNull { it.modifiedMs } ?: return null
-        return FolderResume(best, saved.getValue(best.path))
+    /**
+     * Every folder's resume point (folders without one are left out), from a single read of the
+     * saved positions instead of one database query per folder.
+     */
+    suspend fun folderResumes(folders: List<VideoFolder>): Map<String, FolderResume> {
+        if (folders.isEmpty()) return emptyMap()
+        val saved = io { positions.allFrom(PositionRules.MIN_SAVE_MS) }
+        if (saved.isEmpty()) return emptyMap()
+        return withContext(Dispatchers.Default) {
+            val byPath = saved.associate { it.path to it.positionMs }
+            val out = HashMap<String, FolderResume>()
+            for (f in folders) {
+                // The most recently modified video with a resume point; the first one on a tie.
+                var best: VideoFile? = null
+                for (v in f.videos) {
+                    if (v.path in byPath && (best == null || v.modifiedMs > best.modifiedMs)) best = v
+                }
+                if (best != null) out[f.path] = FolderResume(best, byPath.getValue(best.path).milliseconds)
+            }
+            out
+        }
     }
 
     /** The folder a video belongs to, as the playlist for next/previous. */

@@ -9,6 +9,8 @@
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK" />
     <uses-permission android:name="android.permission.USE_BIOMETRIC" />
+    <!-- The tick on each double-tap seek. -->
+    <uses-permission android:name="android.permission.VIBRATE" />
 
     <application
         android:name=".AyeshaApp"

@@ -30,6 +30,12 @@ enum class LibraryScanMode(val label: String, val description: String) {
     FileScanner("File scanner", "Scans every folder, incl. WhatsApp. Complete but slower, no live updates."),
 }
 
+/** How a double-tap seek is shown. Persisted by ordinal: keep the order. */
+enum class SeekAnimation(val label: String) {
+    Glow("Glow"),
+    Streak("Streak"),
+}
+
 /**
  * Everything else from player_preferences_service.dart and brightness_service.dart.
  * Fit/sort/loop stay raw indices here; their enums arrive with the screens that own them
@@ -50,6 +56,9 @@ data class PlaybackSettings(
     val subtitlePositionX: Float? = null,
     val subtitlePositionY: Float? = null,
     val seekIntervalSeconds: Int = 10,
+    val seekAnimation: SeekAnimation = SeekAnimation.Glow,
+    /** A light vibration on each double-tap seek. */
+    val seekHaptics: Boolean = true,
     val continueWatchingEnabled: Boolean = true,
     /** We asked for "All files access" once already; don't reopen Settings on every launch. */
     val allFilesAccessAsked: Boolean = false,
@@ -76,6 +85,8 @@ class PlaybackPreferences @Inject constructor(
         val subPosX = doublePreferencesKey("subtitle_position_x_v1")
         val subPosY = doublePreferencesKey("subtitle_position_y_v1")
         val seekInterval = intPreferencesKey("player_seek_interval_v1")
+        val seekAnimation = intPreferencesKey("player_seek_animation_v1")
+        val seekHaptics = booleanPreferencesKey("player_seek_haptics_v1")
         val continueWatching = booleanPreferencesKey("continue_watching_enabled_v1")
         val brightness = doublePreferencesKey("player_brightness")
         val allFilesAsked = booleanPreferencesKey("all_files_access_asked_v1")
@@ -101,6 +112,8 @@ class PlaybackPreferences @Inject constructor(
                 subtitlePositionX = if (x != null && y != null) x.toFloat() else null,
                 subtitlePositionY = if (x != null && y != null) y.toFloat() else null,
                 seekIntervalSeconds = p[Keys.seekInterval] ?: 10,
+                seekAnimation = SeekAnimation.entries.getOrElse(p[Keys.seekAnimation] ?: 0) { SeekAnimation.Glow },
+                seekHaptics = p[Keys.seekHaptics] ?: true,
                 continueWatchingEnabled = p[Keys.continueWatching] ?: true,
                 brightness = p[Keys.brightness]?.toFloat(),
                 allFilesAccessAsked = p[Keys.allFilesAsked] ?: false,
@@ -121,6 +134,8 @@ class PlaybackPreferences @Inject constructor(
     fun setSubtitleBgColorIndex(i: Int) = save { it[Keys.subBgColorIndex] = i }
     fun setSubtitleFontIndex(i: Int) = save { it[Keys.subFontIndex] = i }
     fun setSeekInterval(seconds: Int) = save { it[Keys.seekInterval] = seconds }
+    fun setSeekAnimation(animation: SeekAnimation) = save { it[Keys.seekAnimation] = animation.ordinal }
+    fun setSeekHaptics(on: Boolean) = save { it[Keys.seekHaptics] = on }
     fun setContinueWatchingEnabled(on: Boolean) = save { it[Keys.continueWatching] = on }
     fun setBrightness(value: Float) = save { it[Keys.brightness] = value.toDouble() }
     fun setAllFilesAccessAsked() = save { it[Keys.allFilesAsked] = true }

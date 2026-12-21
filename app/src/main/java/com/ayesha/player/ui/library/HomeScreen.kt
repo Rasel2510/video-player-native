@@ -285,7 +285,6 @@ private fun LibraryContent(vm: LibraryViewModel, playback: PlaybackSettings, onO
                     }
                 }
                 items(folders, key = { it.path }, contentType = { "folder" }) { folder ->
-                    LaunchedEffect(folder.path) { vm.ensureFolderResume(folder) }
                     // Per-card derived reads: only the card whose value changed recomposes.
                     val resume by remember(folder.path) { derivedStateOf { resumesState.value[folder.path] } }
                     val isNew by remember(folder.path) { derivedStateOf { folder.path in newPathsState.value } }
