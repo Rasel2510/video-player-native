@@ -1,15 +1,14 @@
 package com.ayesha.player.ui.folder
 
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.Circle
-import androidx.compose.material.icons.rounded.CheckCircle
-import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
@@ -21,8 +20,13 @@ import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.StrokeJoin
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.SpanStyle
@@ -94,22 +98,21 @@ fun VideoCard(
     ) {
         Row(
             Modifier
+                // A selected card is tinted and outlined in the accent, so it reads at a glance.
+                .then(if (isSelected) Modifier.background(c.accentSoft).border(1.5.dp, c.accent, AppRadius.md) else Modifier)
                 .then(if (progress > 0f) Modifier.progressLine(progress, styles.progressFill, styles.progressTrack) else Modifier)
                 // The 2 dp progress line sits under the content, as the bar used to.
-                .padding(start = 12.dp, top = 12.dp, end = 16.dp, bottom = if (progress > 0f) 14.dp else 12.dp),
+                .padding(start = 12.dp, top = 12.dp, end = 16.dp, bottom = if (progress > 0f) 14.dp else 12.dp)
+                .then(if (selectionMode) Modifier.semantics { selected = isSelected } else Modifier),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            // Plain `if`: an AnimatedVisibility here built a Transition per card even with selection
-            // mode off, which is real work for every row created while scrolling.
-            if (selectionMode) {
-                Icon(
-                    if (isSelected) Icons.Rounded.CheckCircle else Icons.Outlined.Circle,
-                    null,
-                    Modifier.padding(end = 12.dp).size(22.dp),
-                    tint = if (isSelected) c.accent else c.textSecondary,
-                )
+            // The check sits on the thumbnail's corner, so entering selection moves nothing.
+            // Plain `if`s: an AnimatedVisibility here built a Transition per card even with
+            // selection mode off, which is real work for every row created while scrolling.
+            Box {
+                VideoThumbnail(video.path, 88.dp, 58.dp, totalDur, Modifier.clip(AppRadius.sm))
+                if (selectionMode) SelectionMark(isSelected, c.accent, Modifier.align(Alignment.TopStart).padding(4.dp))
             }
-            VideoThumbnail(video.path, 88.dp, 58.dp, totalDur, Modifier.clip(AppRadius.sm))
             Column(Modifier.padding(start = 14.dp).weight(1f)) {
                 Text(video.name, maxLines = 2, overflow = TextOverflow.Ellipsis, style = styles.title)
                 if (isNew) NewBadge(Modifier.padding(top = 3.dp))
@@ -118,9 +121,37 @@ fun VideoCard(
                     Text(meta, Modifier.padding(start = 8.dp), style = styles.meta, maxLines = 1)
                 }
             }
-            if (!selectionMode) MoreButton(styles.dots, onLongClick)
+            // In selection the "⋮" gives way to an empty space of its width, so titles don't reflow.
+            if (selectionMode) Spacer(Modifier.size(36.dp)) else MoreButton(styles.dots, onLongClick)
         }
     }
+}
+
+/** A round check on the thumbnail: filled accent with a tick when selected, an empty ring when not. */
+@Composable
+private fun SelectionMark(selected: Boolean, accent: Color, modifier: Modifier) {
+    Box(
+        modifier
+            .size(22.dp)
+            .drawBehind {
+                val r = size.minDimension / 2
+                if (selected) {
+                    drawCircle(accent, r)
+                    // The tick, in a 24-unit box like Material's check.
+                    val u = size.width / 24f
+                    val tick = Path().apply {
+                        moveTo(6.5f * u, 12.5f * u)
+                        lineTo(10.5f * u, 16.5f * u)
+                        lineTo(17.5f * u, 8.5f * u)
+                    }
+                    drawPath(tick, Color.White, style = Stroke(2.4f * u, cap = StrokeCap.Round, join = StrokeJoin.Round))
+                } else {
+                    // A dark disc under the ring keeps it visible on bright thumbnails.
+                    drawCircle(Color(0x66000000), r)
+                    drawCircle(Color.White, r - 1.dp.toPx(), style = Stroke(1.5.dp.toPx()))
+                }
+            },
+    )
 }
 
 /** "1.2 GB" / "2024-05-01" / "12:34", then the resume time in the accent color. */

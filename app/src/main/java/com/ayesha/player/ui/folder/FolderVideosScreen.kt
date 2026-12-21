@@ -1,6 +1,8 @@
 package com.ayesha.player.ui.folder
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.animation.*
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -14,6 +16,9 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalContext
@@ -92,6 +97,8 @@ fun FolderVideosScreen(
             onPickedConsumed()
         }
     }
+    // Back ends selection first, rather than leaving the folder with videos still selected.
+    BackHandler(enabled = selectionMode) { vm.exitSelection() }
     LifecycleResumeEffect(Unit) {
         vm.onResume()
         onPauseOrDispose { }
@@ -138,7 +145,12 @@ fun FolderVideosScreen(
                 },
                 title = {
                     if (selectionMode) {
-                        Text("${selected.size} selected", fontSize = 16.sp, fontWeight = FontWeight.W600, color = c.textPrimary)
+                        Text(
+                            if (selected.isEmpty()) "Select videos" else "${selected.size} of ${display.size} selected",
+                            fontSize = 16.sp,
+                            fontWeight = FontWeight.W600,
+                            color = c.textPrimary,
+                        )
                     } else {
                         Column {
                             Text(f?.name.orEmpty(), fontSize = 15.sp, fontWeight = FontWeight.W600, color = c.textPrimary, letterSpacing = (-0.2).sp)
@@ -151,21 +163,8 @@ fun FolderVideosScreen(
                     }
                 },
                 actions = {
-                    if (selectionMode) {
-                        val allSelected = selected.size == display.size
-                        IconButton(onClick = { vm.selectAll(display) }) {
-                            Icon(if (allSelected) Icons.Rounded.SelectAll else Icons.Rounded.Checklist, if (allSelected) "Deselect all" else "Select all", Modifier.size(22.dp), tint = c.textSecondary)
-                        }
-                        IconButton(onClick = { ShareHelper.share(context, vm.selectedVideos()) }, enabled = selected.isNotEmpty()) {
-                            Icon(Icons.Outlined.Share, "Share", Modifier.size(22.dp), tint = if (selected.isEmpty()) c.textMuted else c.textSecondary)
-                        }
-                        IconButton(onClick = { vm.moveToVault(vm.selectedVideos()) }, enabled = selected.isNotEmpty()) {
-                            Icon(Icons.Rounded.Lock, "Move to Vault", Modifier.size(22.dp), tint = if (selected.isEmpty()) c.textMuted else c.textSecondary)
-                        }
-                        IconButton(onClick = { dialog = FolderDialog.SelectionOptions }, enabled = selected.isNotEmpty()) {
-                            Icon(Icons.Rounded.MoreVert, "More options", Modifier.size(22.dp), tint = if (selected.isEmpty()) c.textMuted else c.textSecondary)
-                        }
-                    } else {
+                    // In selection the actions live in the bottom bar, within reach of the thumb.
+                    if (!selectionMode) {
                         IconButton(onClick = vm::toggleSearch) {
                             Icon(
                                 if (searchOpen) Icons.Rounded.SearchOff else Icons.Rounded.Search,
@@ -211,22 +210,28 @@ fun FolderVideosScreen(
                 Surface(color = c.surface) {
                     Column {
                         HorizontalDivider(color = c.divider)
-                        Button(
-                            onClick = { dialog = FolderDialog.DeleteSelected },
-                            enabled = selected.isNotEmpty(),
-                            modifier = Modifier.fillMaxWidth().navigationBarsPadding().padding(horizontal = 16.dp, vertical = 12.dp),
-                            shape = RoundedCornerShape(50),
-                            contentPadding = PaddingValues(vertical = 14.dp),
-                            colors = ButtonDefaults.buttonColors(
-                                containerColor = c.errorRed,
-                                contentColor = Color.White,
-                                disabledContainerColor = c.divider,
-                                disabledContentColor = c.textMuted,
-                            ),
-                        ) {
-                            Icon(Icons.Rounded.DeleteOutline, null, Modifier.size(20.dp))
-                            Spacer(Modifier.width(8.dp))
-                            Text("Delete (${selected.size})", fontWeight = FontWeight.W600, fontSize = 14.sp)
+                        val any = selected.isNotEmpty()
+                        val allSelected = display.isNotEmpty() && selected.size == display.size
+                        // One row of equal, compact actions: Delete is one of them, not a full-width bar.
+                        Row(Modifier.fillMaxWidth().navigationBarsPadding().padding(horizontal = 8.dp, vertical = 4.dp)) {
+                            SelectionAction(
+                                if (allSelected) Icons.Rounded.Deselect else Icons.Rounded.SelectAll,
+                                if (allSelected) "None" else "All",
+                                description = if (allSelected) "Deselect all" else "Select all",
+                                color = if (allSelected) c.accent else c.textSecondary,
+                            ) { vm.selectAll(display) }
+                            SelectionAction(Icons.Outlined.Share, "Share", enabled = any, color = c.textSecondary) {
+                                ShareHelper.share(context, vm.selectedVideos())
+                            }
+                            SelectionAction(Icons.Rounded.Lock, "Vault", description = "Move to Vault", enabled = any, color = c.textSecondary) {
+                                vm.moveToVault(vm.selectedVideos())
+                            }
+                            SelectionAction(Icons.Rounded.DeleteOutline, "Delete", enabled = any, color = c.errorRed) {
+                                dialog = FolderDialog.DeleteSelected
+                            }
+                            SelectionAction(Icons.Rounded.MoreVert, "More", description = "More options", enabled = any, color = c.textSecondary) {
+                                dialog = FolderDialog.SelectionOptions
+                            }
                         }
                     }
                 }
@@ -332,8 +337,8 @@ fun FolderVideosScreen(
             onDismiss = { dialog = null },
         )
         FolderDialog.DeleteSelected -> ConfirmDialog(
-            title = "Delete ${selected.size} videos?",
-            text = "Selected videos will be permanently removed from your device.",
+            title = if (selected.size == 1) "Delete 1 video?" else "Delete ${selected.size} videos?",
+            text = if (selected.size == 1) "The selected video will be permanently removed from your device." else "Selected videos will be permanently removed from your device.",
             confirmLabel = "Delete",
             destructive = true,
             onConfirm = {
@@ -352,4 +357,31 @@ fun FolderVideosScreen(
     }
 
     prompt?.let { p -> ResumeDialog(p.position, onResult = vm.opener::choose, onDismiss = vm.opener::dismiss) }
+}
+
+/** One action in the selection bar: an icon over a short label, a full-height tap target, dimmed when off. */
+@Composable
+private fun RowScope.SelectionAction(
+    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    label: String,
+    description: String = label,
+    enabled: Boolean = true,
+    color: Color,
+    onClick: () -> Unit,
+) {
+    val tint = if (enabled) color else AppTheme.colors.textMuted.copy(alpha = 0.6f)
+    Column(
+        Modifier
+            .weight(1f)
+            .clip(RoundedCornerShape(12.dp))
+            .clickable(enabled = enabled, role = androidx.compose.ui.semantics.Role.Button, onClick = onClick)
+            // Read as one button with its full name ("Move to Vault", not "Vault").
+            .semantics { contentDescription = description }
+            .padding(vertical = 8.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        Icon(icon, null, Modifier.size(22.dp), tint = tint)
+        Spacer(Modifier.height(4.dp))
+        Text(label, color = tint, fontSize = 11.sp, fontWeight = FontWeight.W500, maxLines = 1)
+    }
 }
