@@ -45,6 +45,10 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.layout
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInWindow
+import androidx.compose.ui.unit.IntOffset
+import kotlin.math.roundToInt
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.foundation.shape.GenericShape
 import androidx.compose.ui.input.pointer.positionChangeIgnoreConsumed
@@ -86,6 +90,8 @@ fun GestureLayer(
     seekInterval: Int,
     holdFastForward: Boolean,
     seekFeel: SeekFeel,
+    /** Where the video is drawn, in window pixels; the seek feedback covers only that picture. */
+    videoBounds: () -> Rect?,
     content: @Composable () -> Unit,
 ) {
     val haptics = LocalHapticFeedback.current
@@ -99,8 +105,12 @@ fun GestureLayer(
     val currentInterval by rememberUpdatedState(seekInterval)
     val currentHaptics by rememberUpdatedState(seekFeel.haptics)
     val slopPx = with(density) { 15.dp.toPx() }
+    val currentVideoBounds by rememberUpdatedState(videoBounds)
+    // This layer's position in the window, to bring the video's window bounds into its own pixels.
+    // Plain values: only read when a seek tap happens, nothing draws from them.
+    val origin = remember { floatArrayOf(0f, 0f) }
 
-    Box(Modifier.fillMaxSize()) {
+    Box(Modifier.fillMaxSize().onGloballyPositioned { val p = it.positionInWindow(); origin[0] = p.x; origin[1] = p.y }) {
         Box(
             Modifier
                 .fillMaxSize()
@@ -114,7 +124,14 @@ fun GestureLayer(
                         val landing = controller.seekRelative(if (forward) step else -step, revealControls = false) ?: return
                         // A light tick per jump (unless switched off), so a run of taps is felt as well as seen.
                         if (currentHaptics) seekTick()
-                        seekFx.tap(forward, step, landing, pos, scope)
+                        // The tapped half of the video picture (not of the screen): the feedback
+                        // stays off the black bars. The whole half of the screen until the video
+                        // has been laid out.
+                        val screen = Rect(0f, 0f, size.width.toFloat(), size.height.toFloat())
+                        val video = currentVideoBounds()?.translate(-origin[0], -origin[1])?.intersect(screen)
+                            ?.takeIf { it.width >= 1f && it.height >= 1f } ?: screen
+                        val box = if (forward) Rect(video.center.x, video.top, video.right, video.bottom) else Rect(video.left, video.top, video.center.x, video.bottom)
+                        seekFx.tap(forward, step, landing, pos - box.topLeft, box, scope)
                     }
                     detectTapGestures(
                         onTap = {
@@ -225,11 +242,11 @@ fun GestureLayer(
         }
 
         seekFx.forward?.let { forward ->
+            val box = seekFx.box
             Box(
                 Modifier
-                    .fillMaxHeight()
-                    .fillMaxWidth(0.5f)
-                    .align(if (forward) Alignment.CenterEnd else Alignment.CenterStart),
+                    .offset { IntOffset(box.left.roundToInt(), box.top.roundToInt()) }
+                    .size(with(density) { box.width.toDp() }, with(density) { box.height.toDp() }),
             ) {
                 when (seekFeel.animation) {
                     SeekAnimation.Glow -> GlowFlash(seekFx, forward)
@@ -293,8 +310,12 @@ private class SeekFeedback {
     var landingMs by mutableLongStateOf(0L)
         private set
 
-    /** The last tap, in the gesture area's pixels: where its ripple starts. */
+    /** The last tap, relative to [box]: where its ripple starts. */
     var tapAt = Offset.Zero
+        private set
+
+    /** Where the feedback is drawn, in the gesture area's pixels: the tapped half of the video. */
+    var box by mutableStateOf(Rect.Zero)
         private set
 
     /** The overlay's opacity. */
@@ -312,7 +333,7 @@ private class SeekFeedback {
     /** A tap now continues the run, so it seeks without waiting for a double tap. */
     fun continuesRun() = SystemClock.uptimeMillis() < runUntil
 
-    fun tap(forward: Boolean, seconds: Int, landingMs: Long, at: Offset, scope: CoroutineScope) {
+    fun tap(forward: Boolean, seconds: Int, landingMs: Long, at: Offset, box: Rect, scope: CoroutineScope) {
         // Same side while still showing: add up. Other side, or a new run: start again.
         runTotal = if (runSide == forward) runTotal + seconds else seconds
         runSide = forward
@@ -326,6 +347,7 @@ private class SeekFeedback {
             this@SeekFeedback.total = total
             this@SeekFeedback.landingMs = landingMs
             tapAt = at
+            this@SeekFeedback.box = box
             launch { pulse.animateTo(1f, tween(PULSE_MS, easing = LinearEasing)) }
             // Already up when the run continues: no restart, so nothing jumps.
             shown.animateTo(1f, tween(FADE_IN_MS))
@@ -428,8 +450,7 @@ private fun GlowFlash(fx: SeekFeedback, forward: Boolean) {
                     val rest = 1f - p
                     if (p < 1f) {
                         val grow = 1f - rest * rest
-                        // The forward half starts at the middle of the gesture area: its own width in.
-                        val center = Offset(fx.tapAt.x - if (forward) size.width else 0f, fx.tapAt.y)
+                        val center = fx.tapAt
                         drawCircle(Color.White, radius = size.minDimension * 0.12f + size.maxDimension * 0.5f * grow, center = center, alpha = 0.14f * rest)
                     }
                     // Flashes on each tap, then rests at a soft glow.

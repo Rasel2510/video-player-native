@@ -154,7 +154,7 @@ fun PlayerScreen(args: Route.Player, onClose: (PlayerExit) -> Unit, vm: PlayerVi
         val locked = st.pick { it.isLocked }
         val seekInterval = st.pick { it.seekInterval }
         val holdFastForward = st.pick { it.holdFastForward }
-        GestureLayer(controller, locked, seekInterval, holdFastForward, seekFeel) {
+        GestureLayer(controller, locked, seekInterval, holdFastForward, seekFeel, surface::windowBounds) {
             Box(Modifier.fillMaxSize()) {
                 StatusLayer(st, vm, args.path, onBack = { exitPlayer() })
                 SubtitleLayer(st, subtitleStyle, vm::setSubtitleOffset)
