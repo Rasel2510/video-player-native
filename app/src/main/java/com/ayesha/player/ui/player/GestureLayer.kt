@@ -597,18 +597,23 @@ private fun StreakFlash(fx: SeekFeedback, forward: Boolean) {
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(10.dp),
         ) {
-            Icon(
-                if (forward) Icons.Rounded.FastForward else Icons.Rounded.FastRewind,
-                null,
-                Modifier.size(32.dp).graphicsLayer {
-                    // Pops on each tap and settles.
-                    val k = (fx.pulse.value * PULSE_MS / PUSH_MS).coerceAtMost(1f)
-                    val s = 1f + 0.35f * (1f - k) * (1f - k)
-                    scaleX = s
-                    scaleY = s
-                },
-                tint = accent,
-            )
+            // The mark goes on the outer side, pointing the way of the jump: "◀◀ −20" and
+            // "+20 SEC ▶▶", so the two sides mirror each other.
+            val mark = @Composable {
+                Icon(
+                    if (forward) Icons.Rounded.FastForward else Icons.Rounded.FastRewind,
+                    null,
+                    Modifier.size(32.dp).graphicsLayer {
+                        // Pops on each tap and settles.
+                        val k = (fx.pulse.value * PULSE_MS / PUSH_MS).coerceAtMost(1f)
+                        val s = 1f + 0.35f * (1f - k) * (1f - k)
+                        scaleX = s
+                        scaleY = s
+                    },
+                    tint = accent,
+                )
+            }
+            if (!forward) mark()
             Row(
                 Modifier.graphicsLayer {
                     // Slides in from behind, in the jump's direction.
@@ -621,6 +626,7 @@ private fun StreakFlash(fx: SeekFeedback, forward: Boolean) {
                 Text((if (forward) "+" else "−") + fx.total, Modifier.alignByBaseline(), style = StreakNumberStyle)
                 Text("SEC", Modifier.alignByBaseline().padding(start = 4.dp), style = StreakUnitStyle)
             }
+            if (forward) mark()
         }
     }
 }
