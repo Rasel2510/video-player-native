@@ -88,7 +88,8 @@ class FolderVideosViewModel @Inject constructor(
     private val _durations = MutableStateFlow<Map<String, Duration>>(emptyMap())
     val durations = _durations.asStateFlow()
 
-    private val _sortBy = MutableStateFlow(SortOption.Name)
+    // The saved sort when it has been read already (it's loaded at app start): the first frame is in order.
+    private val _sortBy = MutableStateFlow(SortOption.entries.getOrElse(prefs.settings.value?.sortByIndex ?: 0) { SortOption.Name })
     val sortBy = _sortBy.asStateFlow()
 
     private val _searchOpen = MutableStateFlow(false)
@@ -128,17 +129,14 @@ class FolderVideosViewModel @Inject constructor(
         if (hadVideos && deletesInFlight == 0 && library.folder(folderPath)?.videos.isNullOrEmpty()) _closeEvents.trySend(Unit)
     }
 
+    /**
+     * The list as shown. Ready on the screen's first frame: it starts from the library already in
+     * memory and the saved sort. (It started empty and was sorted on another thread, so the first
+     * frames of the slide-in were blank and every visible card was then built at once, mid-slide.)
+     */
     val listing: StateFlow<FolderListing> = combine(folder, _sortBy, _durations, appliedQuery) { f, sort, durs, q ->
-        val base = f?.videos.orEmpty()
-        val sorted = when (sort) {
-            // Already name-sorted by the library: skip a redundant O(n log n) pass.
-            SortOption.Name -> base
-            SortOption.DateModified -> base.sortedByDescending { it.modifiedMs }
-            SortOption.Size -> base.sortedByDescending { it.size }
-            SortOption.Duration -> base.sortedByDescending { durs[it.path] ?: Duration.ZERO }
-        }
-        FolderListing(sorted, if (q.isEmpty()) sorted else sorted.filter { it.name.lowercase().contains(q) })
-    }.flowOn(Dispatchers.Default).stateIn(viewModelScope, SharingStarted.Eagerly, FolderListing())
+        listingOf(f, sort, durs, q)
+    }.flowOn(Dispatchers.Default).stateIn(viewModelScope, SharingStarted.Eagerly, listingOf(folder.value, _sortBy.value, emptyMap(), ""))
 
     init {
         viewModelScope.launch {
@@ -359,4 +357,17 @@ class FolderVideosViewModel @Inject constructor(
         _durations.update { it - set }
         _selected.update { it - set }
     }
+}
+
+/** [f]'s videos in [sort] order, and those matching the applied search [q]. */
+private fun listingOf(f: VideoFolder?, sort: SortOption, durs: Map<String, Duration>, q: String): FolderListing {
+    val base = f?.videos.orEmpty()
+    val sorted = when (sort) {
+        // Already name-sorted by the library: skip a redundant O(n log n) pass.
+        SortOption.Name -> base
+        SortOption.DateModified -> base.sortedByDescending { it.modifiedMs }
+        SortOption.Size -> base.sortedByDescending { it.size }
+        SortOption.Duration -> base.sortedByDescending { durs[it.path] ?: Duration.ZERO }
+    }
+    return FolderListing(sorted, if (q.isEmpty()) sorted else sorted.filter { it.name.lowercase().contains(q) })
 }

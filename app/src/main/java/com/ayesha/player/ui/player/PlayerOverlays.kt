@@ -47,7 +47,6 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import coil3.compose.AsyncImage
 import com.ayesha.player.core.theme.AppTheme
 import com.ayesha.player.core.theme.PlayerControlsStyle
 import com.ayesha.player.core.util.VolumeColor
@@ -55,7 +54,8 @@ import com.ayesha.player.playback.SwipeGesture
 import com.ayesha.player.ui.common.GlassSurface
 import androidx.compose.ui.graphics.graphicsLayer
 import kotlinx.coroutines.delay
-import java.io.File
+import androidx.compose.foundation.Image
+import androidx.compose.ui.graphics.ImageBitmap
 import java.util.Locale
 import kotlin.math.abs
 import kotlin.math.roundToInt
@@ -366,7 +366,7 @@ fun ErrorState(message: String?, onRetry: () -> Unit, onBack: () -> Unit) {
  * thumbnail lands, and stays hidden while that thumbnail is still flying there.
  */
 @Composable
-fun LoadingPoster(visible: Boolean, poster: File?) {
+fun LoadingPoster(visible: Boolean, poster: ImageBitmap?) {
     val flying = LocalHeroFlying.current
     Fade(visible, inMs = 150, outMs = 240) {
         // Opaque: the video surface is a hole in the window, and while the screen is still
@@ -374,7 +374,7 @@ fun LoadingPoster(visible: Boolean, poster: File?) {
         // crossfades from the poster to the first frame.
         Box(Modifier.fillMaxSize().background(Color.Black), contentAlignment = Alignment.Center) {
             if (poster != null) {
-                AsyncImage(
+                Image(
                     poster,
                     null,
                     Modifier.fillMaxSize().graphicsLayer { alpha = if (flying.value) 0f else 1f },

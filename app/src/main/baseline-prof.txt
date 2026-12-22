@@ -7,10 +7,9 @@
 HSPLcom/ayesha/player/**->**(**)**
 Lcom/ayesha/player/**;
 #
-# Scrolling, lists, drawing and gesture paths in Compose, plus Coil's image pipeline.
+# Scrolling, lists, drawing and gesture paths in Compose.
 HSPLandroidx/compose/foundation/lazy/**->**(**)**
 HSPLandroidx/compose/foundation/gestures/**->**(**)**
 HSPLandroidx/compose/ui/node/**->**(**)**
 HSPLandroidx/compose/ui/graphics/**->**(**)**
 HSPLandroidx/compose/runtime/**->**(**)**
-HSPLcoil3/**->**(**)**

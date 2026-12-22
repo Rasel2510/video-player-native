@@ -204,8 +204,8 @@ private fun StatusLayer(st: State<PlayerUiState>, vm: PlayerViewModel, openedPat
     val initialized = st.pick { it.isInitialized }
     val path = st.pick { it.currentPath }
     // Seeded synchronously from the in-memory cache, so the Hero has its target on the first frame.
-    val poster by produceState(vm.peekThumbnail(openedPath), path) {
-        value = path?.let { vm.thumbnail(it) }
+    val poster by produceState(vm.peekPoster(openedPath), path) {
+        value = path?.let { vm.poster(it) }
     }
     if (hasError) {
         ErrorState(st.pick { it.errorMessage }, onRetry = vm::retry, onBack = onBack)
@@ -225,17 +225,25 @@ private fun SubtitleLayer(st: State<PlayerUiState>, style: SubtitleStyle, onDrag
 private fun PlayerWindowEffects(st: State<PlayerUiState>, activity: Activity?) {
     val view = LocalView.current
     val brightness = st.pick { it.brightnessOverride }
-    val playing = st.pick { it.isPlaying }
+    // On from the moment the player opens (until a loaded video isn't playing): playback starting
+    // no longer flips it in the middle of the open animation. Each change re-lays out the window.
+    val keepOn = st.pick { it.isPlaying || (!it.isInitialized && !it.hasError) }
     val rotation = st.pick { it.rotationMode }
+    val brightnessApplied = remember { booleanArrayOf(false) }
 
     LaunchedEffect(brightness) {
-        activity?.window?.let { w ->
-            w.attributes = w.attributes.apply {
-                screenBrightness = brightness ?: WindowManager.LayoutParams.BRIGHTNESS_OVERRIDE_NONE
-            }
+        val w = activity?.window ?: return@LaunchedEffect
+        val target = brightness ?: WindowManager.LayoutParams.BRIGHTNESS_OVERRIDE_NONE
+        // Setting window attributes re-lays out the whole window (tens of ms on a budget phone):
+        // only when the value really changes, and the saved brightness waits for the open animation.
+        if (w.attributes.screenBrightness == target) return@LaunchedEffect
+        if (!brightnessApplied[0]) {
+            brightnessApplied[0] = true
+            kotlinx.coroutines.delay(OPEN_SETTLE_MS)
         }
+        w.attributes = w.attributes.apply { screenBrightness = target }
     }
-    LaunchedEffect(playing) { view.keepScreenOn = playing }
+    LaunchedEffect(keepOn) { view.keepScreenOn = keepOn }
     DisposableEffect(Unit) {
         onDispose {
             activity?.window?.let { w ->

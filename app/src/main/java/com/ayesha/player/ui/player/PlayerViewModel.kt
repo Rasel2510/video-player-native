@@ -18,7 +18,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
-import java.io.File
+import androidx.compose.ui.graphics.ImageBitmap
 import javax.inject.Inject
 
 /**
@@ -76,9 +76,14 @@ class PlayerViewModel @Inject constructor(
         controller.init(path, name, resumeMs, if (index >= 0) playlist else emptyList(), index)
     }
 
-    suspend fun thumbnail(path: String): File? = thumbnails.getThumbnail(path)
+    /**
+     * The loading poster, decoded like the list thumbnails (off the main thread, kept in memory).
+     * The image loader it used before was set up on first use, which landed in the open animation.
+     */
+    suspend fun poster(path: String): ImageBitmap? = thumbnails.loadBitmap(path, POSTER_PX, POSTER_PX)
 
-    fun peekThumbnail(path: String): File? = thumbnails.peek(path)
+    /** The poster if it's already decoded: no I/O, so the first frame can have it. */
+    fun peekPoster(path: String): ImageBitmap? = thumbnails.peekBitmap(path, POSTER_PX, POSTER_PX)
 
     // ── Subtitle appearance (persisted) ──────────────────────────────────────
     fun adjustSubtitleFont(delta: Float) =
@@ -97,3 +102,6 @@ data class SeekFeel(val animation: SeekAnimation = SeekAnimation.Glow, val hapti
         fun from(p: PlaybackSettings?) = if (p == null) SeekFeel() else SeekFeel(p.seekAnimation, p.seekHaptics)
     }
 }
+
+/** Asked of the thumbnail decoder for the poster: larger than any cached thumbnail, so it comes at full size. */
+private const val POSTER_PX = 1080
