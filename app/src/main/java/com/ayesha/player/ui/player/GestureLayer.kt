@@ -121,6 +121,8 @@ fun GestureLayer(
                     fun seekTap(pos: Offset) {
                         val forward = pos.x >= size.width / 2f
                         val step = currentInterval
+                        // Where the jump starts: the label shows how far the run has really moved.
+                        val from = controller.engine.value?.currentPositionMs ?: return
                         val landing = controller.seekRelative(if (forward) step else -step, revealControls = false) ?: return
                         // A light tick per jump (unless switched off), so a run of taps is felt as well as seen.
                         if (currentHaptics) seekTick()
@@ -131,7 +133,7 @@ fun GestureLayer(
                         val video = currentVideoBounds()?.translate(-origin[0], -origin[1])?.intersect(screen)
                             ?.takeIf { it.width >= 1f && it.height >= 1f } ?: screen
                         val box = if (forward) Rect(video.center.x, video.top, video.right, video.bottom) else Rect(video.left, video.top, video.center.x, video.bottom)
-                        seekFx.tap(forward, step, landing, pos - box.topLeft, box, scope)
+                        seekFx.tap(forward, from, landing, pos - box.topLeft, box, scope)
                     }
                     detectTapGestures(
                         onTap = {
@@ -285,8 +287,12 @@ private const val FADE_OUT_MS = 250
 /** The new number rolls up into place over this part of the pulse. */
 private const val ROLL_MS = 320
 
-/** How deep Glow's arc cuts in, as a share of the half's width (the preview's half-ellipse). */
-private const val GLOW_ARC = 0.5f
+/**
+ * How deep Glow's arc cuts in: half the width, but no more than 30 % of the height, so the curve
+ * looks alike in a wide landscape half, a tall portrait one and a narrow column (a tall, narrow
+ * half used to get an almost straight edge).
+ */
+private fun glowArcDepth(w: Float, h: Float) = minOf(w * 0.5f, h * 0.3f)
 
 /** One sweep of the streaming chevrons. */
 private const val STREAM_MS = 600L
@@ -326,19 +332,23 @@ private class SeekFeedback {
 
     // The run itself, updated at once (the shown values follow in [tap]'s coroutine).
     private var runSide: Boolean? = null
-    private var runTotal = 0
+    /** How far the run has really moved: each jump's actual distance, added up (not taps times the step). */
+    private var runMovedMs = 0L
     private var runUntil = 0L
     private var job: Job? = null
 
     /** A tap now continues the run, so it seeks without waiting for a double tap. */
     fun continuesRun() = SystemClock.uptimeMillis() < runUntil
 
-    fun tap(forward: Boolean, seconds: Int, landingMs: Long, at: Offset, box: Rect, scope: CoroutineScope) {
-        // Same side while still showing: add up. Other side, or a new run: start again.
-        runTotal = if (runSide == forward) runTotal + seconds else seconds
+    fun tap(forward: Boolean, fromMs: Long, landingMs: Long, at: Offset, box: Rect, scope: CoroutineScope) {
+        // Same side while still showing: the same run. Other side, or a new run: start from here.
+        // Measured, not counted: at 0:15, three taps back say "−15s" (the video can't go further).
+        if (runSide != forward) runMovedMs = 0
+        // Each jump as it really went: playback between taps isn't counted, a clamped one counts its part.
+        runMovedMs += abs(landingMs - fromMs)
         runSide = forward
         runUntil = SystemClock.uptimeMillis() + CHAIN_MS
-        val total = runTotal
+        val total = ((runMovedMs + 500) / 1000).toInt()
         job?.cancel()
         job = scope.launch {
             pulse.snapTo(0f)
@@ -355,10 +365,11 @@ private class SeekFeedback {
             shown.animateTo(0f, tween(FADE_OUT_MS))
             this@SeekFeedback.forward = null
             runSide = null
-            runTotal = 0
         }
     }
 }
+
+private val SeekPill = Color(0x52000000)
 
 private val SeekNumberStyle = TextStyle(
     color = Color.White,
@@ -390,7 +401,7 @@ private fun GlowFlash(fx: SeekFeedback, forward: Boolean) {
         GenericShape { size, _ ->
             val w = size.width
             val h = size.height
-            val rx = w * GLOW_ARC
+            val rx = glowArcDepth(w, h)
             if (forward) {
                 moveTo(w, 0f)
                 lineTo(rx, 0f)
@@ -437,7 +448,7 @@ private fun GlowFlash(fx: SeekFeedback, forward: Boolean) {
                 // The curved inner edge (the shape's rounded side), drawn for the forward half and
                 // mirrored for the other. Its strokes are centred on the edge: the clip keeps the
                 // inner half, so they read as a rim with a glow inside it.
-                val rx = size.width * GLOW_ARC
+                val rx = glowArcDepth(size.width, size.height)
                 val edge = Path().apply {
                     moveTo(rx, 0f)
                     arcTo(Rect(0f, 0f, 2 * rx, size.height), 270f, -180f, false)
@@ -463,10 +474,12 @@ private fun GlowFlash(fx: SeekFeedback, forward: Boolean) {
                 }
             },
     ) {
+        // Scaled to the area (bigger in a wide landscape half, smaller in a narrow column) and kept
+        // clear of the arc and the edges.
         Column(
-            Modifier.align(Alignment.Center),
+            Modifier.align(Alignment.Center).padding(12.dp).scaleToArea(),
             horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(4.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp),
         ) {
             Box(Modifier.size(width = 72.dp, height = 28.dp), contentAlignment = Alignment.Center) {
                 for (i in 0..2) {
@@ -483,24 +496,31 @@ private fun GlowFlash(fx: SeekFeedback, forward: Boolean) {
                     )
                 }
             }
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(if (forward) "+" else "−", style = SeekNumberStyle)
-                // The odometer: each new total rolls up from below into a clipped window.
-                Box(Modifier.clipToBounds()) {
-                    Text(
-                        fx.total.toString(),
-                        Modifier.graphicsLayer {
-                            val k = (fx.pulse.value * PULSE_MS / ROLL_MS).coerceAtMost(1f)
-                            val e = 1f - (1f - k) * (1f - k) * (1f - k)
-                            translationY = (1f - e) * size.height * 0.8f
-                            alpha = e
-                        },
-                        style = SeekNumberStyle,
-                    )
+            // One block on a soft dark pill, readable over any picture or the video's own subtitles.
+            Column(
+                Modifier.background(SeekPill, RoundedCornerShape(14.dp)).padding(horizontal = 14.dp, vertical = 6.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+            ) {
+                Row {
+                    Text(if (fx.total == 0) "" else if (forward) "+" else "−", Modifier.alignByBaseline(), style = SeekNumberStyle)
+                    // The odometer: each new total rolls up from below into a clipped window.
+                    Box(Modifier.alignByBaseline().clipToBounds()) {
+                        Text(
+                            fx.total.toString(),
+                            Modifier.graphicsLayer {
+                                val k = (fx.pulse.value * PULSE_MS / ROLL_MS).coerceAtMost(1f)
+                                val e = 1f - (1f - k) * (1f - k) * (1f - k)
+                                translationY = (1f - e) * size.height * 0.8f
+                                alpha = e
+                            },
+                            style = SeekNumberStyle,
+                        )
+                    }
+                    // On the number's baseline, not floating below it.
+                    Text("s", Modifier.alignByBaseline().padding(start = 2.dp), style = SeekUnitStyle)
                 }
-                Text("s", Modifier.padding(start = 2.dp), style = SeekUnitStyle)
+                Text("→ " + DurationFormatter.formatMs(fx.landingMs), style = SeekLandingStyle)
             }
-            Text("→ " + DurationFormatter.formatMs(fx.landingMs), style = SeekLandingStyle)
         }
     }
 }
@@ -623,7 +643,7 @@ private fun StreakFlash(fx: SeekFeedback, forward: Boolean) {
                     alpha = (0.2f + 0.8f * e).coerceIn(0f, 1f)
                 },
             ) {
-                Text((if (forward) "+" else "−") + fx.total, Modifier.alignByBaseline(), style = StreakNumberStyle)
+                Text((if (fx.total == 0) "" else if (forward) "+" else "−") + fx.total, Modifier.alignByBaseline(), style = StreakNumberStyle)
                 Text("SEC", Modifier.alignByBaseline().padding(start = 4.dp), style = StreakUnitStyle)
             }
             if (forward) mark()
@@ -705,6 +725,26 @@ private fun Modifier.shrinkToFit(): Modifier = layout { measurable, constraints 
         p.placeWithLayer((w - p.width) / 2, 0) {
             scaleX = scale
             scaleY = scale
+        }
+    }
+}
+
+/**
+ * Glow's content at a size that suits its area: scaled with the area's smaller side (200 dp reads
+ * as 1x, kept within 0.8x-1.3x), then shrunk further if it would still not fit.
+ */
+private fun Modifier.scaleToArea(): Modifier = layout { measurable, constraints ->
+    val p = measurable.measure(Constraints())
+    val availW = if (constraints.hasBoundedWidth) constraints.maxWidth else p.width
+    val availH = if (constraints.hasBoundedHeight) constraints.maxHeight else p.height
+    val wanted = (minOf(availW, availH) / 200.dp.toPx()).coerceIn(0.8f, 1.3f)
+    val fit = minOf(wanted, if (p.width > 0) availW.toFloat() / p.width else wanted, if (p.height > 0) availH.toFloat() / p.height else wanted)
+    val w = (p.width * fit).toInt().coerceAtMost(availW)
+    val h = (p.height * fit).toInt().coerceAtMost(availH)
+    layout(w, h) {
+        p.placeWithLayer((w - p.width) / 2, (h - p.height) / 2) {
+            scaleX = fit
+            scaleY = fit
         }
     }
 }
